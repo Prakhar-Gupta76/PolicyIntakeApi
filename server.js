@@ -88,9 +88,9 @@ async function callThirdPartyApi(url, requestData) {
     responseData = response.ok
       ? body
       : {
-          status_code: response.status,
-          body
-        };
+        status_code: response.status,
+        body
+      };
 
     appendLog(THIRD_PARTY_LOG_FILE, {
       url,
@@ -154,6 +154,29 @@ function parseConditions(value) {
   return [];
 }
 
+function validatePolicyApplication(requestData) {
+  const errors = [];
+  const age = requestData.age;
+  const sumInsured = requestData.sum_insured;
+  const coverageType = requestData.coverage_type;
+
+  if (age < 18 || age > 75) {
+    errors.push({
+      field: "age",
+      message: "age must be between 18 and 75."
+    });
+  }
+
+  if (sumInsured < 100000) {
+    errors.push({
+      field: "sum_insured",
+      message: "sum_insured must be at least 100000."
+    });
+  }
+
+  return errors;
+}
+
 function normalizeApplication(requestData) {
   return {
     applicant_name:
@@ -188,54 +211,65 @@ async function handlePolicyApplication(req, res) {
 
   try {
     requestData = await readJsonBody(req);
-    const application = normalizeApplication(requestData);
-    const applicationId = `app_${crypto.randomUUID().slice(0, 8)}`;
+    const validationErrors = validatePolicyApplication(requestData);
 
-    const riskRequest = {
-      application_id: applicationId,
-      applicant: {
-        name: application.applicant_name,
-        age: application.age,
-        annual_income: application.annual_income,
-        smoker: application.smoker,
-        pre_existing_conditions: application.pre_existing_conditions
-      },
-      coverage: {
-        type: application.coverage_type,
-        sum_insured: application.sum_insured,
-        deductible: application.deductible
-      }
-    };
-
-    const riskResponse = await callThirdPartyApi(RISK_API_URL, riskRequest);
-
-    if (!riskResponse.ok) {
-      statusCode = 502;
+    if (validationErrors.length > 0) {
+      statusCode = 400;
       responseData = {
-        application_id: applicationId,
-        status: "risk_assessment_failed",
-        message: "Policy intake could not complete risk assessment.",
-        downstream_response: riskResponse.data
+        status: "validation_failed",
+        message: "Policy application validation failed.",
+        errors: validationErrors
       };
     } else {
-      const riskTier = riskResponse.data.risk_tier;
+      const application = normalizeApplication(requestData);
+      const applicationId = `app_${crypto.randomUUID().slice(0, 8)}`;
 
-      responseData = {
+      const riskRequest = {
         application_id: applicationId,
-        status: "quote_ready",
-        applicant_name: application.applicant_name,
-        recommendation: buildRecommendation(riskTier),
-        risk_assessment: {
-          risk_score: riskResponse.data.risk_score,
-          risk_tier: riskTier,
-          underwriting_notes: riskResponse.data.underwriting_notes
+        applicant: {
+          name: application.applicant_name,
+          age: application.age,
+          annual_income: application.annual_income,
+          smoker: application.smoker,
+          pre_existing_conditions: application.pre_existing_conditions
         },
-        pricing: riskResponse.data.pricing,
-        next_step:
-          riskTier === "high"
-            ? "Send to senior underwriter."
-            : "Share quote with customer for acceptance."
+        coverage: {
+          type: application.coverage_type,
+          sum_insured: application.sum_insured,
+          deductible: application.deductible
+        }
       };
+
+      const riskResponse = await callThirdPartyApi(RISK_API_URL, riskRequest);
+
+      if (!riskResponse.ok) {
+        statusCode = 502;
+        responseData = {
+          application_id: applicationId,
+          status: "risk_assessment_failed",
+          message: "Policy intake could not complete risk assessment.",
+          downstream_response: riskResponse.data
+        };
+      } else {
+        const riskTier = riskResponse.data.risk_tier;
+
+        responseData = {
+          application_id: applicationId,
+          status: "quote_ready",
+          applicant_name: application.applicant_name,
+          recommendation: buildRecommendation(riskTier),
+          risk_assessment: {
+            risk_score: riskResponse.data.risk_score,
+            risk_tier: riskTier,
+            underwriting_notes: riskResponse.data.underwriting_notes
+          },
+          pricing: riskResponse.data.pricing,
+          next_step:
+            riskTier === "high"
+              ? "Send to senior underwriter."
+              : "Share quote with customer for acceptance."
+        };
+      }
     }
   } catch (error) {
     statusCode = error.message.includes("valid JSON") ? 400 : 500;
