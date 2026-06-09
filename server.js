@@ -211,7 +211,8 @@ async function handlePolicyApplication(req, res) {
 
   try {
     requestData = await readJsonBody(req);
-    const validationErrors = validatePolicyApplication(requestData);
+    const application = normalizeApplication(requestData);
+    const validationErrors = validatePolicyApplication(application);
 
     if (validationErrors.length > 0) {
       statusCode = 400;
@@ -221,7 +222,6 @@ async function handlePolicyApplication(req, res) {
         errors: validationErrors
       };
     } else {
-      const application = normalizeApplication(requestData);
       const applicationId = `app_${crypto.randomUUID().slice(0, 8)}`;
 
       const riskRequest = {
