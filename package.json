@@ -1,0 +1,15 @@
+{
+  "name": "policy-intake-api",
+  "version": "1.0.0",
+  "description": "Backend repo 1 for receiving insurance policy quote applications.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "insurance",
+    "policy",
+    "api"
+  ],
+  "license": "MIT"
+}
